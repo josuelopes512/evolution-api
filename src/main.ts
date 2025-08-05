@@ -36,6 +36,15 @@ async function bootstrap() {
   const prismaRepository = new PrismaRepository(configService);
   await prismaRepository.onModuleInit();
 
+  // Initialize real-time call services
+  const { initializeRealTimeCallServices } = await import('@api/services/realtime-calls.module');
+  try {
+    initializeRealTimeCallServices(prismaRepository);
+    logger.info('Real-time call services - ON');
+  } catch (error) {
+    logger.warn('Real-time call services failed to initialize: ' + error.message);
+  }
+
   app.use(
     cors({
       origin(requestOrigin, callback) {
@@ -139,6 +148,15 @@ async function bootstrap() {
   }
 
   eventManager.init(server);
+
+  // Initialize signaling server for real-time calls
+  try {
+    const { initializeSignalingServer } = await import('@api/services/realtime-calls.module');
+    initializeSignalingServer(server);
+    logger.info('Real-time call signaling server - ON');
+  } catch (error) {
+    logger.warn('Real-time call signaling server failed to initialize: ' + error.message);
+  }
 
   if (process.env.SENTRY_DSN) {
     logger.info('Sentry - ON');

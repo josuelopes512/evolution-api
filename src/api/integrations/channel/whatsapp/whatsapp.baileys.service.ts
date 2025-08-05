@@ -664,8 +664,36 @@ export class BaileysStartupService extends ChannelStartupService {
 
     this.client = makeWASocket(socketConfig);
 
+    // Enhanced VoIP integration with real-time calls
     if (this.localSettings.wavoipToken && this.localSettings.wavoipToken.length > 0) {
-      useVoiceCallsBaileys(this.localSettings.wavoipToken, this.client, this.connectionStatus.state as any, true);
+      // Import call services
+      const { CallService } = await import('../../../services/call.service');
+      const { WebRTCService } = await import('../../../services/webrtc.service');
+      
+      // Initialize services
+      const webrtcService = new WebRTCService(this.configService);
+      const callService = new CallService(
+        this.configService,
+        this.prismaRepository,
+        this.eventEmitter,
+        webrtcService
+      );
+
+      // Use enhanced voice calls with real-time support
+      useVoiceCallsBaileys(
+        this.localSettings.wavoipToken, 
+        this.client, 
+        this.connectionStatus.state as any, 
+        true,
+        // Enhanced parameters for real-time calls
+        this.eventEmitter,
+        this.configService,
+        callService,
+        webrtcService
+      );
+
+      // Setup call event handlers
+      this.setupRealTimeCallHandlers(callService, webrtcService);
     }
 
     this.eventHandler();
@@ -4698,5 +4726,57 @@ export class BaileysStartupService extends ChannelStartupService {
         records: formattedMessages,
       },
     };
+  }
+
+  // Setup real-time call handlers
+  private async setupRealTimeCallHandlers(callService: any, webrtcService: any) {
+    // Listen for incoming call events from Baileys
+    this.client.ev.on('call', async (callUpdate) => {
+      try {
+        const call = callUpdate[0];
+        if (call && call.status === 'offer') {
+          // Create a real-time call session
+          await callService.initiateCall(
+            this.instanceName,
+            call.from,
+            call.id,
+            'voice' // Default to voice call
+          );
+
+          // Emit event for frontend
+          this.eventEmitter.emit('realtime.call.incoming', {
+            instanceName: this.instanceName,
+            callId: call.id,
+            from: call.from,
+            timestamp: Date.now()
+          });
+
+          this.logger.info('Incoming real-time call processed');
+        }
+      } catch (error) {
+        this.logger.error('Error handling real-time call: ' + JSON.stringify(error));
+      }
+    });
+
+    // Listen for call acknowledgments
+    this.client.ev.on('CB:ack,class:call', async (callAck) => {
+      try {
+        if (callAck && callAck.attrs && callAck.attrs.id) {
+          const callId = callAck.attrs.id;
+          const status = callAck.attrs.ack;
+
+          // Update call status based on acknowledgment
+          if (status === 'accept') {
+            await callService.acceptCall(callId, this.instanceName);
+          } else if (status === 'reject') {
+            await callService.declineCall(callId, this.instanceName, 'declined');
+          }
+
+          this.logger.info(`Call ${callId} acknowledgment processed: ${status}`);
+        }
+      } catch (error) {
+        this.logger.error('Error handling call acknowledgment: ' + JSON.stringify(error));
+      }
+    });
   }
 }

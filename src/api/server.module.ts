@@ -101,7 +101,7 @@ export const instanceController = new InstanceController(
   providerFiles,
 );
 export const sendMessageController = new SendMessageController(waMonitor);
-export const callController = new CallController(waMonitor);
+export const callController = new CallController(waMonitor, configService, prismaRepository, eventEmitter);
 export const chatController = new ChatController(waMonitor);
 export const businessController = new BusinessController(waMonitor);
 export const groupController = new GroupController(waMonitor);

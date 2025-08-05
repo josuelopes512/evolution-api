@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Evolution API - Chamadas WebRTC</title>
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <script src="https://unpkg.com/simple-peer@9.11.1/simplepeer.min.js"></script>
+</head>
+<body>
+    <video id="localVideo" autoplay muted></video>
+    <video id="remoteVideo" autoplay></video>
+    
+    <button onclick="startCall()">Iniciar Chamada</button>
+    <button onclick="endCall()">Encerrar Chamada</button>
+
+    <script>
+        const socket = io('http://localhost:3000');
+        let peer = null;
+        let localStream = null;
+
+        // Conectar ao servidor de sinalização
+        socket.on('connect', () => {
+            console.log('Conectado ao servidor');
+        });
+
+        // Receber oferta de chamada
+        socket.on('call-offer', async (data) => {
+            console.log('Oferta recebida:', data);
+            await handleIncomingCall(data);
+        });
+
+        // Receber resposta de chamada
+        socket.on('call-answer', (data) => {
+            console.log('Resposta recebida:', data);
+            if (peer) {
+                peer.signal(data.answer);
+            }
+        });
+
+        // Receber candidato ICE
+        socket.on('ice-candidate', (data) => {
+            console.log('ICE candidate recebido:', data);
+            if (peer) {
+                peer.signal(data.candidate);
+            }
+        });
+
+        async function startCall() {
+            try {
+                // Obter mídia local
+                localStream = await navigator.mediaDevices.getUserMedia({ 
+                    video: true, 
+                    audio: true 
+                });
+                
+                document.getElementById('localVideo').srcObject = localStream;
+
+                // Criar peer connection
+                peer = new SimplePeer({
+                    initiator: true,
+                    trickle: false,
+                    stream: localStream
+                });
+
+                // Enviar oferta quando pronta
+                peer.on('signal', (data) => {
+                    if (data.type === 'offer') {
+                        socket.emit('call-offer', {
+                            callId: 'call-' + Date.now(),
+                            fromJid: 'user1@whatsapp.com',
+                            toJid: 'user2@whatsapp.com',
+                            type: 'video',
+                            offer: data
+                        });
+                    } else if (data.candidate) {
+                        socket.emit('ice-candidate', {
+                            callId: 'call-' + Date.now(),
+                            candidate: data,
+                            fromJid: 'user1@whatsapp.com',
+                            toJid: 'user2@whatsapp.com'
+                        });
+                    }
+                });
+
+                // Receber stream remoto
+                peer.on('stream', (stream) => {
+                    document.getElementById('remoteVideo').srcObject = stream;
+                });
+
+            } catch (error) {
+                console.error('Erro ao iniciar chamada:', error);
+            }
+        }
+
+        async function handleIncomingCall(data) {
+            try {
+                localStream = await navigator.mediaDevices.getUserMedia({ 
+                    video: true, 
+                    audio: true 
+                });
+                
+                document.getElementById('localVideo').srcObject = localStream;
+
+                peer = new SimplePeer({
+                    initiator: false,
+                    trickle: false,
+                    stream: localStream
+                });
+
+                peer.on('signal', (signalData) => {
+                    if (signalData.type === 'answer') {
+                        socket.emit('call-answer', {
+                            callId: data.callId,
+                            fromJid: data.toJid,
+                            toJid: data.fromJid,
+                            answer: signalData
+                        });
+                    }
+                });
+
+                peer.on('stream', (stream) => {
+                    document.getElementById('remoteVideo').srcObject = stream;
+                });
+
+                // Processar oferta
+                peer.signal(data.offer);
+
+            } catch (error) {
+                console.error('Erro ao aceitar chamada:', error);
+            }
+        }
+
+        function endCall() {
+            if (peer) {
+                peer.destroy();
+                peer = null;
+            }
+            if (localStream) {
+                localStream.getTracks().forEach(track => track.stop());
+                localStream = null;
+            }
+            
+            // Limpar vídeos
+            document.getElementById('localVideo').srcObject = null;
+            document.getElementById('remoteVideo').srcObject = null;
+        }
+    </script>
+</body>
+</html>
